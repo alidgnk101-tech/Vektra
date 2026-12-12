@@ -14,10 +14,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # tam        = asıl uygulama (VEKTRA)
-        # sherpasiz  = GEÇİCİ TEŞHİS: Sherpa olmadan (VEKTRA S)
-        # indirmesiz = GEÇİCİ TEŞHİS: arka plan indirme paketi olmadan (VEKTRA I)
-        surum: [tam, sherpasiz, indirmesiz]
+        # tam       = asıl uygulama (VEKTRA) + çökme kayıtçıları
+        # ffmpegsiz = OLASI ÇÖZÜM: Sherpa, FFmpeg kütüphaneleri olmadan (VEKTRA F)
+        # sherpasiz = GEÇİCİ: Sherpa olmadan çalışan sürüm (VEKTRA S)
+        surum: [tam, ffmpegsiz, sherpasiz]
     env:
       RNET_NO_X86_64: "1"
     steps:
@@ -41,7 +41,7 @@ jobs:
           node -e "
             const fs=require('fs');const s=process.env.SURUM;
             const p=JSON.parse(fs.readFileSync('package.json'));const a=JSON.parse(fs.readFileSync('app.json'));
-            const suffix={sherpasiz:'s',indirmesiz:'i'}[s];
+            const suffix={sherpasiz:'s',ffmpegsiz:'f'}[s];
             a.expo.android.package+='.'+suffix; a.expo.name='VEKTRA '+suffix.toUpperCase();
             if(s==='sherpasiz'){delete p.dependencies['react-native-sherpa-onnx'];delete p.dependencies['@dr.pogodin/react-native-fs'];fs.copyFileSync('voice-yedek.js','voice.js');}
             if(s==='indirmesiz'){delete p.dependencies['@kesha-antonov/react-native-background-downloader'];a.expo.plugins=a.expo.plugins.filter(x=>x!=='@kesha-antonov/react-native-background-downloader');}
@@ -71,19 +71,13 @@ jobs:
           F=android/gradle.properties
           sed -i '/^org.gradle.jvmargs=/d; /^reactNativeArchitectures=/d' "$F"
           printf '\norg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g\nreactNativeArchitectures=arm64-v8a\n' >> "$F"
+          if [ "${{ matrix.surum }}" = "ffmpegsiz" ]; then printf 'sherpaOnnxDisableFfmpeg=true\n' >> "$F"; fi
+          tail -4 "$F"
           grep -n "vektra-crash" -r android/app/src/main/java | head -3
 
       - name: APK derle
         working-directory: vektra/android
         run: ./gradlew assembleRelease --no-daemon
-
-      - name: Teshis - yerel kutuphaneler
-        continue-on-error: true
-        run: |
-          echo "== libc++_shared kopyalari =="
-          find vektra/node_modules vektra/android -name 'libc++_shared.so' -path '*arm64*' -exec ls -l {} \; 2>/dev/null | head -20
-          echo "== APK icindeki .so dosyalari =="
-          unzip -l vektra/android/app/build/outputs/apk/release/*.apk | grep 'lib/arm64' | sort -k4 | head -80
 
       - name: APK'yi hazirla
         run: |
