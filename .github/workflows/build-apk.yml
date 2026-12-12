@@ -54,8 +54,10 @@ jobs:
         working-directory: vektra
         run: |
           npx expo prebuild --platform android --clean --no-install
-          echo "org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g" >> android/gradle.properties
-          echo "reactNativeArchitectures=arm64-v8a" >> android/gradle.properties
+          F=android/gradle.properties
+          sed -i '/^org.gradle.jvmargs=/d; /^reactNativeArchitectures=/d' "$F"
+          printf '\norg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g\nreactNativeArchitectures=arm64-v8a\n' >> "$F"
+          cat "$F"
 
       - name: APK derle
         working-directory: vektra/android
