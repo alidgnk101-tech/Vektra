@@ -11,12 +11,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        # tam   = videodaki gibi: Whisper + Sherpa ONNX sesi
-        # yedek = Sherpa derlenemezse diye: Whisper + ExecuTorch Supertonic sesi
-        surum: [tam, yedek]
     env:
       RNET_NO_X86_64: "1"
     steps:
@@ -32,14 +26,6 @@ jobs:
           rm -rf vektra && mv "$P" vektra
           ls vektra
           test -f vektra/voiceFx.js || { echo "HATA: Depodaki zip eski surum. Yeni vektra.zip dosyasini yukle."; exit 1; }
-
-      - name: Yedek surumu hazirla
-        if: matrix.surum == 'yedek'
-        working-directory: vektra
-        run: |
-          cp voice-yedek.js voice.js
-          node -e "const f='package.json';const p=require('./'+f);delete p.dependencies['react-native-sherpa-onnx'];delete p.dependencies['@dr.pogodin/react-native-fs'];require('fs').writeFileSync(f,JSON.stringify(p,null,2))"
-          cat package.json
 
       - uses: actions/setup-node@v4
         with:
@@ -72,18 +58,17 @@ jobs:
       - name: APK'yi hazirla
         run: |
           mkdir -p cikti
-          cp vektra/android/app/build/outputs/apk/release/*.apk cikti/VEKTRA-${{ matrix.surum }}.apk
+          cp vektra/android/app/build/outputs/apk/release/*.apk cikti/VEKTRA.apk
           ls -lh cikti
 
       - uses: actions/upload-artifact@v4
         with:
-          name: VEKTRA-${{ matrix.surum }}
-          path: cikti/VEKTRA-${{ matrix.surum }}.apk
+          name: VEKTRA
+          path: cikti/VEKTRA.apk
 
       - name: Indirme sayfasina koy (Releases)
-        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: surum-${{ github.run_number }}
           name: VEKTRA surum ${{ github.run_number }}
-          files: cikti/VEKTRA-${{ matrix.surum }}.apk
+          files: cikti/VEKTRA.apk
