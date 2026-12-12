@@ -11,6 +11,14 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # tam   = videodaki gibi: Whisper + Sherpa ONNX sesi
+        # yedek = Sherpa derlenemezse diye: Whisper + ExecuTorch Supertonic sesi
+        surum: [tam, yedek]
+    env:
+      RNET_NO_X86_64: "1"
     steps:
       - uses: actions/checkout@v4
 
@@ -18,15 +26,20 @@ jobs:
         run: |
           ls -la
           Z=$(ls *.zip 2>/dev/null | head -1)
-          if [ -n "$Z" ]; then
-            unzip -o -q "$Z" -d _z
-            P=$(dirname "$(find _z -name package.json -not -path '*/node_modules/*' | head -1)")
-            rm -rf vektra && mv "$P" vektra
-          elif [ -f package.json ]; then
-            mkdir -p vektra && cp *.js *.json vektra/
-          fi
-          test -f vektra/package.json || { echo "HATA: Depoda zip dosyasi ya da proje dosyalari bulunamadi"; exit 1; }
+          test -n "$Z" || { echo "HATA: Depoda zip dosyasi yok"; exit 1; }
+          unzip -o -q "$Z" -d _z
+          P=$(dirname "$(find _z -name package.json -not -path '*/node_modules/*' | head -1)")
+          rm -rf vektra && mv "$P" vektra
           ls vektra
+          test -f vektra/voiceFx.js || { echo "HATA: Depodaki zip eski surum. Yeni vektra.zip dosyasini yukle."; exit 1; }
+
+      - name: Yedek surumu hazirla
+        if: matrix.surum == 'yedek'
+        working-directory: vektra
+        run: |
+          cp voice-yedek.js voice.js
+          node -e "const f='package.json';const p=require('./'+f);delete p.dependencies['react-native-sherpa-onnx'];delete p.dependencies['@dr.pogodin/react-native-fs'];require('fs').writeFileSync(f,JSON.stringify(p,null,2))"
+          cat package.json
 
       - uses: actions/setup-node@v4
         with:
@@ -40,15 +53,8 @@ jobs:
       - name: Paketleri kur
         working-directory: vektra
         run: |
-          npm install
-          # Expo CLI kurulum sirasinda kendini guncelleyince eklenti adiminda hata verebiliyor;
-          # eklentiler zaten app.json'da tanimli oldugu icin bu hatayi yok sayiyoruz.
-          npx expo install react react-native expo-status-bar expo-sqlite expo-notifications expo-speech expo-device expo-intent-launcher expo-build-properties expo-speech-recognition || echo "Uyari: eklenti adimi atlandi"
-          npm install
-          npx expo install --fix || echo "Uyari: --fix atlandi"
-          npm install react-native-executorch react-native-worklets@^0.10.0 react-native-blob-util@^0.25
-          node -e "for (const p of ['react','react-native','expo','expo-status-bar','expo-sqlite','expo-notifications','expo-speech','expo-device','expo-intent-launcher','expo-build-properties','expo-speech-recognition','react-native-executorch','react-native-worklets','react-native-blob-util']) { require.resolve(p + '/package.json'); } console.log('Tum paketler kurulu')"
-          cat package.json
+          npm install --legacy-peer-deps --no-audit --no-fund
+          node -e "const fs=require('fs');let ok=true;for (const p of Object.keys(require('./package.json').dependencies)) { const f='node_modules/'+p+'/package.json'; if(!fs.existsSync(f)){console.log('EKSIK: '+p);ok=false;} else console.log(p, JSON.parse(fs.readFileSync(f)).version); } if(!ok) process.exit(1)"
 
       - name: Android projesini olustur
         working-directory: vektra
@@ -66,17 +72,18 @@ jobs:
       - name: APK'yi hazirla
         run: |
           mkdir -p cikti
-          cp vektra/android/app/build/outputs/apk/release/*.apk cikti/VEKTRA.apk
+          cp vektra/android/app/build/outputs/apk/release/*.apk cikti/VEKTRA-${{ matrix.surum }}.apk
           ls -lh cikti
 
       - uses: actions/upload-artifact@v4
         with:
-          name: VEKTRA-apk
-          path: cikti/VEKTRA.apk
+          name: VEKTRA-${{ matrix.surum }}
+          path: cikti/VEKTRA-${{ matrix.surum }}.apk
 
       - name: Indirme sayfasina koy (Releases)
+        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: surum-${{ github.run_number }}
           name: VEKTRA surum ${{ github.run_number }}
-          files: cikti/VEKTRA.apk
+          files: cikti/VEKTRA-${{ matrix.surum }}.apk
