@@ -16,8 +16,17 @@ jobs:
 
       - name: Projeyi ac
         run: |
-          if [ -f vektra.zip ]; then unzip -o -q vektra.zip -d . ; fi
-          test -f vektra/package.json || { echo "vektra.zip bulunamadi ya da icinde vektra klasoru yok"; exit 1; }
+          ls -la
+          Z=$(ls *.zip 2>/dev/null | head -1)
+          if [ -n "$Z" ]; then
+            unzip -o -q "$Z" -d _z
+            P=$(dirname "$(find _z -name package.json -not -path '*/node_modules/*' | head -1)")
+            rm -rf vektra && mv "$P" vektra
+          elif [ -f package.json ]; then
+            mkdir -p vektra && cp *.js *.json vektra/
+          fi
+          test -f vektra/package.json || { echo "HATA: Depoda zip dosyasi ya da proje dosyalari bulunamadi"; exit 1; }
+          ls vektra
 
       - uses: actions/setup-node@v4
         with:
@@ -32,9 +41,14 @@ jobs:
         working-directory: vektra
         run: |
           npm install
-          npx expo install react react-native expo-status-bar expo-sqlite expo-notifications expo-speech expo-device expo-intent-launcher expo-build-properties expo-speech-recognition
-          npx expo install --fix || true
+          # Expo CLI kurulum sirasinda kendini guncelleyince eklenti adiminda hata verebiliyor;
+          # eklentiler zaten app.json'da tanimli oldugu icin bu hatayi yok sayiyoruz.
+          npx expo install react react-native expo-status-bar expo-sqlite expo-notifications expo-speech expo-device expo-intent-launcher expo-build-properties expo-speech-recognition || echo "Uyari: eklenti adimi atlandi"
+          npm install
+          npx expo install --fix || echo "Uyari: --fix atlandi"
           npm install react-native-executorch react-native-worklets@^0.10.0 react-native-blob-util@^0.25
+          node -e "for (const p of ['react','react-native','expo','expo-status-bar','expo-sqlite','expo-notifications','expo-speech','expo-device','expo-intent-launcher','expo-build-properties','expo-speech-recognition','react-native-executorch','react-native-worklets','react-native-blob-util']) { require.resolve(p + '/package.json'); } console.log('Tum paketler kurulu')"
+          cat package.json
 
       - name: Android projesini olustur
         working-directory: vektra
