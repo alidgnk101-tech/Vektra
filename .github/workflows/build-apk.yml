@@ -11,13 +11,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        # tam       = asıl uygulama (VEKTRA) + çökme kayıtçıları
-        # ffmpegsiz = OLASI ÇÖZÜM: Sherpa, FFmpeg kütüphaneleri olmadan (VEKTRA F)
-        # sherpasiz = GEÇİCİ: Sherpa olmadan çalışan sürüm (VEKTRA S)
-        surum: [tam, ffmpegsiz, sherpasiz]
     env:
       RNET_NO_X86_64: "1"
     steps:
@@ -31,23 +24,6 @@ jobs:
           P=$(dirname "$(find _z -name package.json -not -path '*/node_modules/*' | head -1)")
           rm -rf vektra && mv "$P" vektra
           test -f vektra/plugins/withCrashLog.js || { echo "HATA: Depodaki zip eski surum. Yeni vektra.zip dosyasini yukle."; exit 1; }
-
-      - name: Teshis surumunu hazirla
-        if: matrix.surum != 'tam'
-        working-directory: vektra
-        env:
-          SURUM: ${{ matrix.surum }}
-        run: |
-          node -e "
-            const fs=require('fs');const s=process.env.SURUM;
-            const p=JSON.parse(fs.readFileSync('package.json'));const a=JSON.parse(fs.readFileSync('app.json'));
-            const suffix={sherpasiz:'s',ffmpegsiz:'f'}[s];
-            a.expo.android.package+='.'+suffix; a.expo.name='VEKTRA '+suffix.toUpperCase();
-            if(s==='sherpasiz'){delete p.dependencies['react-native-sherpa-onnx'];delete p.dependencies['@dr.pogodin/react-native-fs'];fs.copyFileSync('voice-yedek.js','voice.js');}
-            if(s==='indirmesiz'){delete p.dependencies['@kesha-antonov/react-native-background-downloader'];a.expo.plugins=a.expo.plugins.filter(x=>x!=='@kesha-antonov/react-native-background-downloader');}
-            fs.writeFileSync('package.json',JSON.stringify(p,null,2));fs.writeFileSync('app.json',JSON.stringify(a,null,2));
-          "
-          cat app.json | head -12
 
       - uses: actions/setup-node@v4
         with:
@@ -71,7 +47,6 @@ jobs:
           F=android/gradle.properties
           sed -i '/^org.gradle.jvmargs=/d; /^reactNativeArchitectures=/d' "$F"
           printf '\norg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g\nreactNativeArchitectures=arm64-v8a\n' >> "$F"
-          if [ "${{ matrix.surum }}" = "ffmpegsiz" ]; then printf 'sherpaOnnxDisableFfmpeg=true\n' >> "$F"; fi
           tail -4 "$F"
           grep -n "vektra-crash" -r android/app/src/main/java | head -3
 
@@ -82,14 +57,12 @@ jobs:
       - name: APK'yi hazirla
         run: |
           mkdir -p cikti
-          N=VEKTRA
-          if [ "${{ matrix.surum }}" != "tam" ]; then N=VEKTRA-test-${{ matrix.surum }}; fi
-          cp vektra/android/app/build/outputs/apk/release/*.apk cikti/$N.apk
+          cp vektra/android/app/build/outputs/apk/release/*.apk cikti/VEKTRA.apk
           ls -lh cikti
 
       - uses: actions/upload-artifact@v4
         with:
-          name: VEKTRA-${{ matrix.surum }}
+          name: VEKTRA
           path: cikti/*.apk
 
       - name: Indirme sayfasina koy (Releases)
