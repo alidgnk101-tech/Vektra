@@ -11,6 +11,13 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # tam        = asıl uygulama (VEKTRA)
+        # sherpasiz  = GEÇİCİ TEŞHİS: Sherpa olmadan (VEKTRA S)
+        # indirmesiz = GEÇİCİ TEŞHİS: arka plan indirme paketi olmadan (VEKTRA I)
+        surum: [tam, sherpasiz, indirmesiz]
     env:
       RNET_NO_X86_64: "1"
     steps:
@@ -18,14 +25,29 @@ jobs:
 
       - name: Projeyi ac
         run: |
-          ls -la
           Z=$(ls *.zip 2>/dev/null | head -1)
           test -n "$Z" || { echo "HATA: Depoda zip dosyasi yok"; exit 1; }
           unzip -o -q "$Z" -d _z
           P=$(dirname "$(find _z -name package.json -not -path '*/node_modules/*' | head -1)")
           rm -rf vektra && mv "$P" vektra
-          ls vektra
-          test -f vektra/voiceFx.js || { echo "HATA: Depodaki zip eski surum. Yeni vektra.zip dosyasini yukle."; exit 1; }
+          test -f vektra/plugins/withCrashLog.js || { echo "HATA: Depodaki zip eski surum. Yeni vektra.zip dosyasini yukle."; exit 1; }
+
+      - name: Teshis surumunu hazirla
+        if: matrix.surum != 'tam'
+        working-directory: vektra
+        env:
+          SURUM: ${{ matrix.surum }}
+        run: |
+          node -e "
+            const fs=require('fs');const s=process.env.SURUM;
+            const p=JSON.parse(fs.readFileSync('package.json'));const a=JSON.parse(fs.readFileSync('app.json'));
+            const suffix={sherpasiz:'s',indirmesiz:'i'}[s];
+            a.expo.android.package+='.'+suffix; a.expo.name='VEKTRA '+suffix.toUpperCase();
+            if(s==='sherpasiz'){delete p.dependencies['react-native-sherpa-onnx'];delete p.dependencies['@dr.pogodin/react-native-fs'];fs.copyFileSync('voice-yedek.js','voice.js');}
+            if(s==='indirmesiz'){delete p.dependencies['@kesha-antonov/react-native-background-downloader'];a.expo.plugins=a.expo.plugins.filter(x=>x!=='@kesha-antonov/react-native-background-downloader');}
+            fs.writeFileSync('package.json',JSON.stringify(p,null,2));fs.writeFileSync('app.json',JSON.stringify(a,null,2));
+          "
+          cat app.json | head -12
 
       - uses: actions/setup-node@v4
         with:
@@ -49,26 +71,37 @@ jobs:
           F=android/gradle.properties
           sed -i '/^org.gradle.jvmargs=/d; /^reactNativeArchitectures=/d' "$F"
           printf '\norg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g\nreactNativeArchitectures=arm64-v8a\n' >> "$F"
-          cat "$F"
+          grep -n "vektra-crash" -r android/app/src/main/java | head -3
 
       - name: APK derle
         working-directory: vektra/android
         run: ./gradlew assembleRelease --no-daemon
 
+      - name: Teshis - yerel kutuphaneler
+        continue-on-error: true
+        run: |
+          echo "== libc++_shared kopyalari =="
+          find vektra/node_modules vektra/android -name 'libc++_shared.so' -path '*arm64*' -exec ls -l {} \; 2>/dev/null | head -20
+          echo "== APK icindeki .so dosyalari =="
+          unzip -l vektra/android/app/build/outputs/apk/release/*.apk | grep 'lib/arm64' | sort -k4 | head -80
+
       - name: APK'yi hazirla
         run: |
           mkdir -p cikti
-          cp vektra/android/app/build/outputs/apk/release/*.apk cikti/VEKTRA.apk
+          N=VEKTRA
+          if [ "${{ matrix.surum }}" != "tam" ]; then N=VEKTRA-test-${{ matrix.surum }}; fi
+          cp vektra/android/app/build/outputs/apk/release/*.apk cikti/$N.apk
           ls -lh cikti
 
       - uses: actions/upload-artifact@v4
         with:
-          name: VEKTRA
-          path: cikti/VEKTRA.apk
+          name: VEKTRA-${{ matrix.surum }}
+          path: cikti/*.apk
 
       - name: Indirme sayfasina koy (Releases)
+        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: surum-${{ github.run_number }}
           name: VEKTRA surum ${{ github.run_number }}
-          files: cikti/VEKTRA.apk
+          files: cikti/*.apk
