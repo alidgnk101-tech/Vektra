@@ -76,6 +76,7 @@ jobs:
           echo "build-tools: $BT"
           {
             echo '## APK teşhis'
+            echo "Boyut: $(stat -c %s cikti/VEKTRA.apk) bayt" 
             echo '### İmza'
             echo '```'
             "$BT/apksigner" verify --verbose --min-sdk-version 33 cikti/VEKTRA.apk 2>&1 | head -25
@@ -92,6 +93,31 @@ jobs:
             grep -n "E: service\|E: receiver\|E: property\|foregroundServiceType\|BIND_\|ASSIST\|VOICE_COMMAND" manifest.txt | head -60
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: KVM ac (emulator icin)
+        continue-on-error: true
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Android 16 emulatorunde kurulum testi
+        continue-on-error: true
+        timeout-minutes: 25
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            adb install -r cikti/VEKTRA.apk > kurulum.txt 2>&1 || true
+            cat kurulum.txt
+            echo '### Android 16 emülatöründe kurulum testi' >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            cat kurulum.txt >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
