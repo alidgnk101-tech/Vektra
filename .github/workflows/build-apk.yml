@@ -69,6 +69,55 @@ jobs:
           cp vektra/android/app/build/outputs/apk/release/*.apk cikti/VEKTRA.apk
           ls -lh cikti
 
+      - name: Teshis (APK kurulabilir mi?)
+        continue-on-error: true
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "build-tools: $BT"
+          {
+            echo '## APK teşhis'
+            echo '### İmza'
+            echo '```'
+            "$BT/apksigner" verify --verbose --min-sdk-version 33 cikti/VEKTRA.apk 2>&1 | head -25
+            echo '```'
+            echo '### Manifest özeti (aapt2)'
+            echo '```'
+            "$BT/aapt2" dump badging cikti/VEKTRA.apk 2>&1 | grep -v "^locales\|^densities\|^application-label-" | head -60
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          "$BT/aapt2" dump xmltree --file AndroidManifest.xml cikti/VEKTRA.apk > manifest.txt 2>&1 || true
+          {
+            echo '### Servisler / alıcılar'
+            echo '```'
+            grep -n "E: service\|E: receiver\|E: property\|foregroundServiceType\|BIND_\|ASSIST\|VOICE_COMMAND" manifest.txt | head -60
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: KVM ac (emulator icin)
+        continue-on-error: true
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Emulatorde kurulum denemesi (Android 15)
+        continue-on-error: true
+        timeout-minutes: 25
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb install -r cikti/VEKTRA.apk > install.txt 2>&1 || true
+            cat install.txt
+            echo "### Emülatör kurulum sonucu" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            cat install.txt >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/upload-artifact@v4
         with:
           name: VEKTRA
