@@ -54,6 +54,15 @@ jobs:
         working-directory: vektra/android
         run: ./gradlew assembleRelease --no-daemon
 
+      - name: Kontrol (yerel modul ve izinler)
+        continue-on-error: true
+        working-directory: vektra/android
+        run: |
+          grep -rl "VektraNativeModule" app/build/generated 2>/dev/null | head -2 || true
+          M=$(find app/build/intermediates -name AndroidManifest.xml -path "*merged_manifest*release*" | head -1)
+          echo "Birlesik manifest: $M"
+          grep -o 'VektraAccessibilityService\|VektraKeepAliveService\|VektraNotificationService\|VektraWidget\|android.intent.action.ASSIST' "$M" | sort | uniq -c || true
+
       - name: APK'yi hazirla
         run: |
           mkdir -p cikti
